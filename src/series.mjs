@@ -75,29 +75,36 @@ export function createSeries(ctx) {
     return n <= all || i === n - 1 || (i % step === 0 && n - 1 - i >= step / 2);
   };
 
-  // Inline SVG line chart, one series, hover titles on points, selective direct labels (first and last).
+  // Inline SVG line chart, hover titles on points, selective direct labels (first and last).
   // A null point is a day npm left unreported: the line breaks there rather than dropping to zero.
-  // An estimated one is drawn hollow.
-  function lineChart(points, { marks = null } = {}) {
-    const W = 520, H = 190, px = 46, py = 22, color = SERIES[0];
+  // An estimated one is drawn hollow. `compare` ({ label, part, y(point) }) adds a dashed line read
+  // from the same points: the whole, drawn above `y` as its part, and a legend naming both.
+  function lineChart(points, { marks = null, color = SERIES[0], compare = null } = {}) {
+    const W = 520, H = 190, px = 46, py = 22;
     const shown = points.map((p, i) => (p.y == null ? -1 : i)).filter((i) => i >= 0);
     const ends = new Set([shown[0], shown[shown.length - 1]]);
-    const max = Math.max(...shown.map((i) => points[i].y), 1), min = 0;
+    const last = shown[shown.length - 1];
+    const other = (i) => compare.y(points[i]);
+    const max = Math.max(...shown.map((i) => (compare ? other(i) : points[i].y)), 1), min = 0;
     const x = (i) => px + (i * (W - 2 * px)) / Math.max(points.length - 1, 1);
     const y = (v) => H - py - ((v - min) * (H - 2 * py)) / (max - min || 1);
-    const d = shown.map((i, k) => `${k && shown[k - 1] === i - 1 ? "L" : "M"}${x(i).toFixed(1)},${y(points[i].y).toFixed(1)}`).join(" ");
+    const line = (val) => shown.map((i, k) => `${k && shown[k - 1] === i - 1 ? "L" : "M"}${x(i).toFixed(1)},${y(val(i)).toFixed(1)}`).join(" ");
+    const approx = (i) => (points[i].estimate ? "≈" : "");
 
     const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "line chart" },
       [0, 0.5, 1].flatMap((t) => [
         svgEl("line", { class: "grid", x1: px, x2: W - px, y1: y(max * t).toFixed(1), y2: y(max * t).toFixed(1) }),
         svgEl("text", { class: "axis", x: px - 6, y: (y(max * t) + 4).toFixed(1), "text-anchor": "end" }, fmtNum(Math.round(max * t))),
       ]),
-      svgEl("path", { d, fill: "none", style: `stroke:${color}`, "stroke-width": 2, "stroke-linejoin": "round" }),
+      compare ? svgEl("path", { d: line(other), fill: "none", style: "stroke:var(--secondary)", "stroke-width": 1.5, "stroke-dasharray": "5 4", "stroke-linejoin": "round" }) : null,
+      compare && shown.length ? svgEl("text", { class: "dlabel", x: x(last).toFixed(1), y: (y(other(last)) - 10).toFixed(1), "text-anchor": "end" }, `${approx(last)}${fmtNum(other(last))}`) : null,
+      svgEl("path", { d: line((i) => points[i].y), fill: "none", style: `stroke:${color}`, "stroke-width": 2, "stroke-linejoin": "round" }),
       shown.map((i) => { const p = points[i], est = p.estimate; return svgEl("g", null,
         svgEl("circle", { cx: x(i).toFixed(1), cy: y(p.y).toFixed(1), r: 4.5, style: est ? `fill:var(--card);stroke:${color}` : `fill:${color};stroke:var(--card)`, "stroke-width": 2 }),
-        svgEl("title", null, `${p.label}: ${est ? `about ${p.y.toLocaleString()}, estimated from the ${est.reported} of ${est.days} days npm reported` : p.y.toLocaleString()}`)); }),
+        svgEl("title", null, `${p.label}: ${est ? `about ${p.y.toLocaleString()}, estimated from the ${est.reported} of ${est.days} days npm reported` : p.y.toLocaleString()}${compare ? ` ${compare.part} · ${other(i).toLocaleString()} ${compare.label}` : ""}`)); }),
       shown.map((i) => (ends.has(i)
-        ? svgEl("text", { class: "dlabel", x: x(i).toFixed(1), y: (y(points[i].y) - 10).toFixed(1), "text-anchor": ends.size < 2 ? "middle" : i === shown[0] ? "start" : "end" }, `${points[i].estimate ? "≈" : ""}${fmtNum(points[i].y)}`)
+        // Below its own line when the whole is drawn, which always runs above it.
+        ? svgEl("text", { class: "dlabel", x: x(i).toFixed(1), y: (y(points[i].y) + (compare ? 18 : -10)).toFixed(1), "text-anchor": ends.size < 2 ? "middle" : i === shown[0] ? "start" : "end" }, `${approx(i)}${fmtNum(points[i].y)}`)
         : null)),
       points.map((p, i) => (labelEvery(points.length, i)
         ? svgEl("text", { class: "axis", x: x(i).toFixed(1), y: H - 2, "text-anchor": "middle" }, p.label)
@@ -110,7 +117,8 @@ export function createSeries(ctx) {
           svgEl("title", null, `${list.length} npm release${list.length === 1 ? "" : "s"}: ${list.join(", ")}`));
       }));
 
-    return el("div", { class: "chart-box" }, svg);
+    return el("div", { class: "chart-box" }, svg, compare && el("ul", { class: "legend-row" },
+      el("li", null, el("i", { style: `background:${color}` }), compare.part), el("li", null, el("i", { class: "dash" }), compare.label)));
   }
 
   // Which npm releases fall in each bucket of the current grain: `releasesOf(name)` is that
@@ -152,29 +160,22 @@ export function createSeries(ctx) {
     return box;
   }
 
-  // Horizontal bars, one series, direct value labels.
+  // Horizontal bars, direct value labels.
   // One line per row: the name and the number. A package already says what it is in its name, so
   // a second line repeating it in prose doubled the height of every chart to tell the reader
   // nothing they could act on. Whatever else is known about a row stays in the export, where a
   // column costs nothing and a reader has asked for the detail.
-  function hBars(rows, { color = SERIES[0], unit = "", scale = null } = {}) {
+  // With `parts` ([{ label, tip, color }]) each bar is split into them, in the order of the row's
+  // own `parts`, its value is the whole, and a legend names them: the rows add up to the headline.
+  function hBars(rows, { color = SERIES[0], unit = "", scale = null, parts = null } = {}) {
     const max = scale || Math.max(1, ...rows.map((r) => r.value));
-    return el("div", { class: "hbars" }, rows.map((r) => el("div", { class: "hbar" },
+    const fill = (v, c) => el("span", { class: "hbar-fill", style: `width:${pct((100 * v) / max)}%;background:${c}` });
+    const bars = el("div", { class: "hbars" }, rows.map((r) => el("div", { class: "hbar" },
       el("span", { class: "hbar-label" }, r.label),
-      el("span", { class: "hbar-track" }, el("span", { class: "hbar-fill", style: `width:${pct((100 * r.value) / max)}%;background:${color}` })),
-      el("span", { class: "hbar-value" }, `${fmtNum(r.value)}${unit}`))));
-  }
-
-  // The same bars split into parts, the whole as the value, so the rows add up to the headline.
-  // `parts` is [{ label, tip, color }]; each row carries its values in that order.
-  function stackedBars(rows, parts) {
-    const max = Math.max(1, ...rows.map((r) => r.value));
-    return el("div", { class: "chart-box" },
-      el("div", { class: "hbars" }, rows.map((r) => el("div", { class: "hbar" },
-        el("span", { class: "hbar-label" }, r.label),
-        el("span", { class: "hbar-track stack" }, r.parts.map((v, i) => el("span", { class: "hbar-fill", style: `width:${pct((100 * v) / max)}%;background:${parts[i].color}` }))),
-        el("span", withTip({ class: "hbar-value" }, parts.map((p, i) => `${p.label}: ${r.parts[i].toLocaleString()}`).join("\n"), r.label), fmtNum(r.value))))),
-      el("ul", { class: "legend-row" }, parts.map((p) => el("li", withTip({}, p.tip, p.label), el("i", { style: `background:${p.color}` }), p.label))));
+      el("span", { class: parts ? "hbar-track stack" : "hbar-track" }, parts ? r.parts.map((v, i) => fill(v, parts[i].color)) : fill(r.value, color)),
+      el("span", withTip({ class: "hbar-value" }, parts && parts.map((p, i) => `${p.label}: ${r.parts[i].toLocaleString()}`).join("\n"), r.label), `${fmtNum(r.value)}${unit}`))));
+    return parts ? el("div", { class: "chart-box" }, bars,
+      el("ul", { class: "legend-row" }, parts.map((p) => el("li", withTip({}, p.tip, p.label), el("i", { style: `background:${p.color}` }), p.label)))) : bars;
   }
 
   // Handing a file to the reader. The address is a blob this page built a moment ago from its
@@ -326,7 +327,7 @@ export function createSeries(ctx) {
 
   return {
     firstFullMonth, unit, GRAINS, SERIES, bucketKey, bucketLabel, chartCard, countedTip, coverageNote, coverageOf,
-    dashSection, defFor, defTip, deltaPill, exportControls, fmtLast, fmtNum, gapNote, grain, groupedBars, hBars, stackedBars,
+    dashSection, defFor, defTip, deltaPill, exportControls, fmtLast, fmtNum, gapNote, grain, groupedBars, hBars,
     lastTwo, lastWholeDay, lineChart, periodRows, releaseMarks, seriesBuckets, snapshotSeries, statTile, trendPill,
   };
 }

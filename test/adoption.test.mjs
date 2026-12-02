@@ -2,7 +2,7 @@
 // cases below are the ones where getting it wrong would still look plausible on a chart.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { internalDeps, attribute, currency, latestShare, publishDates, weightedCurrency } from "../lib/adoption.mjs";
+import { internalDeps, attribute, reduceEdges, currency, latestShare, publishDates, weightedCurrency } from "../lib/adoption.mjs";
 
 const KNOWN = new Set(["@tetherto/wdk-wallet", "@tetherto/wdk-failover-provider", "@tetherto/wdk"]);
 
@@ -25,6 +25,21 @@ test("splits the real shape of the WDK graph", () => {
   assert.equal(out.failover.direct, 0, "nothing is left over, so nothing was chosen");
   assert.equal(out["wallet-btc"].direct, 240, "nothing depends on it, so all of it is direct");
   assert.equal(out["wallet-evm"].induced, 0);
+  assert.deepEqual(out["wdk-wallet"], { total: 782, induced: 714, direct: 68 }, "every dependent's installs are summed, below the cap");
+});
+
+test("a dependent with an unreadable total pulls nothing in", () => {
+  assert.deepEqual(attribute({ dep: 10, a: "many" }, { a: ["dep"] }).dep, { total: 10, induced: 0, direct: 10 });
+});
+
+test("a dependency reached by a longer route is not subtracted twice", () => {
+  // erc-4337 names wdk-wallet directly and through wallet-evm, as the real manifests do
+  const edges = reduceEdges({ erc: ["wallet", "evm", "failover"], evm: ["wallet", "failover"], bridge: ["erc", "evm", "utils"] });
+  assert.deepEqual(edges, { erc: ["evm"], evm: ["wallet", "failover"], bridge: ["erc", "utils"] });
+  // 30 installs of erc download wallet-evm 30 times and wdk-wallet 30 times, not 60
+  const out = attribute({ erc: 30, evm: 50, wallet: 70, failover: 50, bridge: 0, utils: 0 }, edges);
+  assert.deepEqual(out.wallet, { total: 70, induced: 50, direct: 20 });
+  assert.deepEqual(out.evm, { total: 50, induced: 30, direct: 20 });
 });
 
 test("induced never exceeds the total, and direct never goes below zero", () => {

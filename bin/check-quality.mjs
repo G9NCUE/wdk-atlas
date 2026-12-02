@@ -113,7 +113,11 @@ const VENDOR = {
 // per period rather than for the last one only, and the dashboard draws every package as one bar
 // split into chosen and pulled in. Measured map 77.21, dev 75.63, overview 102.48, roadmap 105.80,
 // results 100.85, dashboard 115.26.
-const BUDGET_KB = { map: 78, dev: 76, overview: 103, roadmap: 106, results: 101, dashboard: 116 };
+// 2026-12-02, +1 KB on overview, roadmap, results and dashboard: the downloads chart can draw the npm
+// total behind chosen installs (lineChart's compare, in series.mjs, which all four import), and a
+// dependency reached by two routes is subtracted once (reduceEdges). Measured map 77.31, dev 75.74,
+// overview 103.32, roadmap 106.70, results 101.75, dashboard 116.48.
+const BUDGET_KB = { map: 78, dev: 76, overview: 104, roadmap: 107, results: 102, dashboard: 117 };
 const DATA_KB = { "data/metrics.json": 85, "data/summary.json": 1, "data/third-party.json": 15, "data/projects.json": 10 };
 
 // ---------------------------------------------------------------- colour

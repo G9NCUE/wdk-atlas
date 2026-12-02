@@ -7,7 +7,7 @@ import { createData } from "./data.mjs";
 import { createSeries } from "./series.mjs";
 import { use } from "./context.mjs";
 import { sumSeries } from "./../lib/quarters.mjs";
-import { attribute, weightedCurrency } from "./../lib/adoption.mjs";
+import { attribute, reduceEdges, weightedCurrency } from "./../lib/adoption.mjs";
 import { originFor } from "./../lib/origins.mjs";
 import { responseStats } from "./../lib/support.mjs";
 
@@ -17,7 +17,7 @@ export function createKeyResults(ctx) {
   use(ctx, createSeries);
 
   const { dataUrl, atlas, metrics, orgName, privateModules, walletRepos, examplesRepoUrl,
-    publishedRepos, latestSnapshot, readinessFact, coverageOf, seriesBuckets, lastWholeDay } = ctx;
+    publishedRepos, latestSnapshot, readinessFact, coverageOf, seriesBuckets, lastTwo, fmtNum, lastWholeDay } = ctx;
 
   // A link to the very file the page fetched. dataUrl gives an absolute address, and the link
   // allow-list refuses plain http, so a same-origin address is handed over as a path: the link
@@ -54,30 +54,39 @@ export function createKeyResults(ctx) {
       const inner = (pkgs || []).map((pkg) => repoOfPackage.get(pkg)).filter((r) => perRepo.has(r));
       if (inner.length && perRepo.has(name)) edges[name] = inner;
     }
+    const direct = reduceEdges(edges);
     // The periods come from all packages summed, so a package quiet in one reads zero there.
     const periods = seriesBuckets(D.downloads, packaged, { coverage: cov }).map((p) => ({ ...p,
-      split: p.y == null ? null : attribute(Object.fromEntries(packaged.map((r) => [r, perRepo.get(r).get(p.key) || 0])), edges) }));
-    const out = { periods, edges };
-    periodSplits.set(file, out);
-    return out;
+      split: p.y == null ? null : attribute(Object.fromEntries(packaged.map((r) => [r, perRepo.get(r).get(p.key) || 0])), direct) }));
+    periodSplits.set(file, periods);
+    return periods;
   }
+
+  const withPackage = (file, repos) => repos.filter((r) => file.repos[r] && file.repos[r].package);
 
   // The selection's downloads per complete period. `y` is the chosen part, a lower bound, so a
   // chart of it charts demand; `induced` and `total` complete it to what npm reports.
   function installSeries(file, repos) {
-    const mine = repos.filter((r) => file.repos[r] && file.repos[r].package);
+    const mine = withPackage(file, repos);
     if (!mine.length) return [];
     const sum = (split, part) => mine.reduce((n, r) => n + (split[r] ? split[r][part] : 0), 0);
-    return splitPeriods(file).periods.map(({ split, ...p }) => (split
+    return splitPeriods(file).map(({ split, ...p }) => (split
       ? { ...p, y: sum(split, "direct"), induced: sum(split, "induced"), total: sum(split, "total") }
       : { ...p, y: null, induced: null, total: null }));
   }
 
-  // Chosen installs per repo for the last reported period.
+  // The last reported period of an install series, as the tile rows and the Dashboard show it:
+  // chosen as the value, and npm's total for the same period, marked when it is an estimate.
+  function lastInstalls(inst) {
+    const last = lastTwo(inst), period = inst.find((p) => p.key === last.key);
+    const total = period ? `${last.estimate ? "≈" : ""}${fmtNum(period.total)}` : "—";
+    return { ...last, total, hint: `at least · ${total} npm downloads in all` };
+  }
+
+  // Each repo's split (total, chosen, pulled in) for the last reported period.
   function splitInstalls(file, repos) {
-    const { periods, edges } = splitPeriods(file);
-    const last = periods.filter((p) => p.split).pop();
-    return { withPackages: repos.filter((r) => file.repos[r] && file.repos[r].package), split: last ? last.split : {}, edges };
+    const last = splitPeriods(file).filter((p) => p.split).pop();
+    return { withPackages: withPackage(file, repos), split: last ? last.split : {} };
   }
 
   /** Just the chosen part, keyed by repo, for weighting. */
@@ -213,6 +222,6 @@ export function createKeyResults(ctx) {
   }
 
   return {
-    keyResultsOf, krExplain, renderKrStrip, splitInstalls, installSeries,
+    keyResultsOf, krExplain, renderKrStrip, splitInstalls, installSeries, lastInstalls,
   };
 }
