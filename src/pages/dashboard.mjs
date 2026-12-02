@@ -27,9 +27,10 @@ export default function createDashboardPage(ctx) {
     splitInstalls, installSeries, lastInstalls, weeklyDirect, keyResultsOf, firstFullMonth, unit, renderThirdParty } = ctx;
 
   const SEL_KEY = "atlas:dash:repos";
-  // Whether the downloads chart draws the npm total behind direct downloads. Kept across selection
-  // changes, which redraw in place; the grain switch is a link, so a new grain starts without it.
-  let showTotal = false;
+  // Whether the downloads chart draws the npm total behind direct downloads: on unless the reader
+  // turns it off, since the gap between the lines is the point. Kept across selection changes,
+  // which redraw in place; the grain switch is a link, so a new grain starts with it on again.
+  let showTotal = true;
 
   function readSelection(all) {
     // has(), not get(): an empty ?repos= means nothing selected, which is a state a link carries.

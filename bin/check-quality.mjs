@@ -117,7 +117,10 @@ const VENDOR = {
 // total behind chosen installs (lineChart's compare, in series.mjs, which all four import), and a
 // dependency reached by two routes is subtracted once (reduceEdges). Measured map 77.31, dev 75.74,
 // overview 103.32, roadmap 106.70, results 101.75, dashboard 116.48.
-const BUDGET_KB = { map: 78, dev: 76, overview: 104, roadmap: 107, results: 102, dashboard: 117 };
+// 2026-12-02, +1 KB on roadmap and results: the partner pulls in the split took their last
+// headroom, and index.html now carries absolute og:url and og:image addresses on every page.
+// Measured map 77.39, dev 75.81, overview 103.63, roadmap 107.01, results 102.07, dashboard 116.87.
+const BUDGET_KB = { map: 78, dev: 76, overview: 104, roadmap: 108, results: 103, dashboard: 117 };
 const DATA_KB = { "data/metrics.json": 85, "data/summary.json": 1, "data/third-party.json": 15, "data/projects.json": 10 };
 
 // ---------------------------------------------------------------- colour
@@ -447,8 +450,13 @@ const GATES = [
       if (!has(html, /property="og:image"/)) missing.push("og:image");
       if (!has(html, /name="twitter:card"/)) missing.push("twitter:card");
       if (has(html, /property="og:image"/)) {
+        // A relative og:image passed here while shared links showed an empty picture frame: the
+        // apps links are pasted into do not resolve it. Absolute, under og:url, and on disk.
         const src = (/property="og:image"[^>]*content="([^"]+)"/.exec(html) || [])[1] || "";
-        if (src && !/^https?:/.test(src) && !existsSync(join(ROOT, src))) missing.push(`the image file ${src}`);
+        const site = (/property="og:url"[^>]*content="([^"]+)"/.exec(html) || [])[1] || "";
+        if (!/^https:\/\//.test(src)) missing.push(`an absolute og:image (${src} is relative)`);
+        else if (!site || !src.startsWith(site)) missing.push("an og:url the image sits under");
+        else if (!existsSync(join(ROOT, src.slice(site.length)))) missing.push(`the image file ${src.slice(site.length)}`);
       }
       return { pass: missing.length === 0, detail: missing.length ? `missing ${missing.join(", ")}` : "link preview tags are present" };
     } },
