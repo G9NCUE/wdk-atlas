@@ -2633,6 +2633,10 @@
   table.ready td a { font-family: var(--font-mono); color: var(--ink); text-decoration: none; }
   table.ready td a:hover { color: var(--accent); }
   table.ready .mono { font-family: var(--font-mono); color: var(--secondary); }
+  table.ready .num { text-align: right; }
+  table.ready.tight th, table.ready.tight td { padding: 5px 0 5px 8px; font-size: 12px; }
+  table.ready.tight :is(th, td):first-child { padding-left: 0; }
+  table.ready tr.total td { border-bottom: 0; font-weight: 600; color: var(--ink); }
   table.ready .owners { white-space: normal; }
   /* The third-party table: a bar behind each number, drawn against the column's largest value,
      and headings that sort. The bar is a wash, not a fill, so the number stays the thing read. */

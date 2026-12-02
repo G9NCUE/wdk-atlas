@@ -120,7 +120,9 @@ const VENDOR = {
 // 2026-12-02, +1 KB on roadmap and results: the partner pulls in the split took their last
 // headroom, and index.html now carries absolute og:url and og:image addresses on every page.
 // Measured map 77.39, dev 75.81, overview 103.63, roadmap 107.01, results 102.07, dashboard 116.87.
-const BUDGET_KB = { map: 78, dev: 76, overview: 104, roadmap: 108, results: 103, dashboard: 117 };
+// 2026-12-02, dashboard +1 KB: the by-package card switches between bars and a table with a total
+// row. Measured map 77.41, dev 75.84, overview 103.65, roadmap 107.04, results 102.09, dashboard 117.30.
+const BUDGET_KB = { map: 78, dev: 76, overview: 104, roadmap: 108, results: 103, dashboard: 118 };
 const DATA_KB = { "data/metrics.json": 85, "data/summary.json": 1, "data/third-party.json": 15, "data/projects.json": 10 };
 
 // ---------------------------------------------------------------- colour

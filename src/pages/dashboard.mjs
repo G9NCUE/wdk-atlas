@@ -31,6 +31,18 @@ export default function createDashboardPage(ctx) {
   // turns it off, since the gap between the lines is the point. Kept across selection changes,
   // which redraw in place; the grain switch is a link, so a new grain starts with it on again.
   let showTotal = true;
+  // Whether the by-package card shows bars or the same figures as a table. Kept the same way.
+  let packageTable = false;
+
+  // A switch drawn inside a card: `options` is [[text, value]], `pick(value)` redraws what it controls.
+  function cardSwitch(label, options, current, pick) {
+    const group = el("div", { class: "view-toggle compact", role: "group", "aria-label": label }, options.map(([text, value]) => {
+      const button = el("button", { type: "button", "aria-pressed": String(current === value) }, text);
+      button.addEventListener("click", () => { for (const b of group.children) b.setAttribute("aria-pressed", String(b === button)); pick(value); });
+      return button;
+    }));
+    return group;
+  }
 
   function readSelection(all) {
     // has(), not get(): an empty ?repos= means nothing selected, which is a state a link carries.
@@ -234,21 +246,31 @@ export default function createDashboardPage(ctx) {
     const dlBox = el("div");
     const drawDownloads = () => dlBox.replaceChildren(lineChart(inst, { color: SERIES[1], marks: releaseMarks((r) => (file.releases || {})[r], selected, (r) => unscoped(file.repos[r] && file.repos[r].package) || r),
       compare: showTotal ? { label: "npm downloads in all", part: "direct", y: (p) => p.total } : null }));
-    const dlToggle = el("div", { class: "view-toggle compact", role: "group", "aria-label": "Lines on the chart" }, [["Direct", false], ["Direct and total", true]].map(([text, on]) => {
-      const button = el("button", { type: "button", "aria-pressed": String(showTotal === on) }, text);
-      button.addEventListener("click", () => { showTotal = on; for (const b of dlToggle.children) b.setAttribute("aria-pressed", String(b === button)); drawDownloads(); });
-      return button;
-    }));
+    const dlToggle = cardSwitch("Lines on the chart", [["Direct", false], ["Direct and total", true]], showTotal, (on) => { showTotal = on; drawDownloads(); });
     drawDownloads();
+
+    // The same figures by package, as split bars or as a table with a total row: the bars show the
+    // shape, the table the exact figures to quote.
+    const sumOf = (pick) => byTotal.reduce((n, r) => n + pick(r), 0);
+    const totalRow = { label: "Total", value: sumOf((r) => r.value), parts: [sumOf((r) => r.parts[0]), sumOf((r) => r.parts[1])] };
+    const pkgBox = el("div");
+    const drawPackages = () => pkgBox.replaceChildren(packageTable
+      ? el("div", { class: "table-wrap" }, el("table", { class: "ready tight" },
+          el("thead", null, el("tr", null, ["Package", "npm", "Direct", "Pulled in"].map((h, i) => el("th", { scope: "col", class: i ? "num" : null }, h)))),
+          el("tbody", null, [...packageRows, totalRow].map((r) => el("tr", r === totalRow ? { class: "total" } : null,
+            el("td", { class: "mono" }, r.label), [r.value, ...r.parts].map((v) => el("td", { class: "mono num" }, fmtNum(v))))))))
+      : hBars(packageRows, { parts: [
+          { label: "Direct", tip: defTip(defFor("downloads-direct")), color: SERIES[1] },
+          { label: "Pulled in", tip: defTip(defFor("downloads-induced")), color: SERIES[2] },
+        ] }));
+    const pkgToggle = cardSwitch("Show by package as", [["Bars", false], ["Table", true]], packageTable, (on) => { packageTable = on; drawPackages(); });
+    drawPackages();
 
     const adoption = dashSection("Adoption & growth", [
       chartCard(defFor("downloads-direct"), `Direct downloads per ${unit}`, fmtLast(instLast), trendPill("downloads-direct", inst), inst.length ? [dlToggle, dlBox] : el("p", { class: "chart-foot" }, coverageNote(dlCov)), ["Not a number of people: build servers count too.", "Ticks mark releases.", gapNote(inst), "The current period is left out; npm reports late."].filter(Boolean).join(" "),
         { ...exportMeta, columns: ["period", "direct downloads", "pulled in, at most", "npm downloads", "note"], rows: periodRows(inst).map(([k, y, note], i) => [k, y, inst[i].induced, inst[i].total, note]) }),
       chartCard(defFor("downloads"), `npm downloads by package, last full ${unit}`, instLast.total, null,
-        packageRows.length ? hBars(packageRows, { parts: [
-          { label: "Direct", tip: defTip(defFor("downloads-direct")), color: SERIES[1] },
-          { label: "Pulled in", tip: defTip(defFor("downloads-induced")), color: SERIES[2] },
-        ] }) : el("p", { class: "chart-foot" }, "No downloads in the period."), "Direct and pulled in add up to what npm reports.",
+        packageRows.length ? [pkgToggle, pkgBox] : el("p", { class: "chart-foot" }, "No downloads in the period."), "Direct and pulled in add up to what npm reports.",
         { ...exportMeta, columns: ["package", "title", "direct downloads", "pulled in, at most", "npm downloads"], rows: byTotal.map((r) => [r.label, r.hint, r.parts[0], r.parts[1], r.value]) }),
       byCurrency.length ? chartCard(defFor("version-currency"), "Installs on the latest release, by package", currencyPct == null ? null : `${currencyPct}%`, null,
         hBars(byCurrency, { color: SERIES[0], unit: "%", scale: 100 }), "Of the packages with direct downloads, the eight furthest behind.",
