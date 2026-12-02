@@ -48,7 +48,7 @@ export default function createOverviewPage(ctx) {
     const people = new Set(all.flatMap((r) => (file.contributors || {})[r] || [])).size;
     return el("div", { class: "tiles brief-tiles" },
       file.adopters && statTile(defFor("dependents"), "Projects depending on WDK", fmtNum(file.adopters.projects), null, `${file.adopters.building} still building`),
-      statTile(defFor("downloads-direct"), `Chosen installs, last full ${unit}`, fmtLast(instLast), trendPill("downloads-direct", inst), instLast.key ? instLast.hint : `${published.length} packages`),
+      statTile(defFor("downloads-direct"), `Direct downloads, last full ${unit}`, fmtLast(instLast), trendPill("downloads-direct", inst), instLast.key ? instLast.hint : `${published.length} packages`),
       statTile(defFor("external-prs-merged"), `External pull requests merged, last 4 ${unit}s`, xM.length ? String(sum4(xM)) : "—", deltaPill("external-prs-merged", xM.length ? sum4(xM) : null, prev4(xM), { note: "vs prev 4" }), "Tether team excluded"),
       statTile(defFor("contributors"), "Contributors", String(people), null, "people with commits, bots excluded"),
       statTile(defFor("packages-published"), "Packages published", String(published.length), el("span", { class: "delta none" }, `${stable} stable · ${published.length - stable} in beta`), "on npm, first party"),

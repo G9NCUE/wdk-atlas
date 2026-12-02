@@ -75,7 +75,7 @@ audit:
 #   kinds: share (field over a scope: published packages or first-party wallets; fields stable, audits, ci, signer),
 #   average (field health over a scope, target %), count (source thirdPartyModules | privateRepos | examples, target),
 #   seriesTotal (series, days, target: a count over a rolling window), issueResponse (withinHours, target %),
-#   currency (target: share of chosen installs on the latest release).
+#   currency (target: share of direct downloads on the latest release).
 # Rewritten 2026-09-13 from the Q3 2026 OKR sheet so every result is public and checkable; pending review.
 # Carried into Q4 2026 unchanged on 2026-10-07: same results, same targets.
 northStars:
@@ -93,11 +93,11 @@ northStars:
         metric: { kind: share, field: stable, scope: published }
         note: The npm latest tag carries no beta, alpha or rc suffix.
       - id: currency
-        label: "Half of chosen installs on the current release"
+        label: "Half of direct downloads on the current release"
         metric: { kind: currency, target: 50 }
         note: >-
           A kit people cannot upgrade is not production grade. Share of installs landing on the
-          latest release, counting only installs somebody chose, since one our own packages
+          latest release, counting only direct downloads, since one our own packages
           pinned is on an old version by construction. 11% on 2026-09-20. The 50% target is a
           first bar and wants confirming.
       - id: public

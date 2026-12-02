@@ -7,6 +7,7 @@ import { createData } from "./data.mjs";
 import { createSeries } from "./series.mjs";
 import { use } from "./context.mjs";
 import { sumSeries } from "./../lib/quarters.mjs";
+import { weeklyTotals } from "./../lib/steady.mjs";
 import { attribute, reduceEdges, weightedCurrency } from "./../lib/adoption.mjs";
 import { originFor } from "./../lib/origins.mjs";
 import { responseStats } from "./../lib/support.mjs";
@@ -35,7 +36,20 @@ export function createKeyResults(ctx) {
     return { org: orgName(), repo, pkg: info ? info.package : null, examplesUrl: examplesRepoUrl(), atlasUrl: dataHref("atlas.yaml") };
   }
 
-  // Every complete period, split per repo into chosen and pulled in: the download total minus
+  const packagedOf = (file) => Object.keys(file.repos || {}).filter((r) => file.repos[r].package);
+
+  // Which packaged repos each one depends on, by the shortest routes only.
+  function edgesOf(file) {
+    const repoOfPackage = new Map(Object.entries(file.repos).map(([name, info]) => [info.package, name]));
+    const packaged = new Set(packagedOf(file)), edges = {};
+    for (const [name, pkgs] of Object.entries(file.deps || {})) {
+      const inner = (pkgs || []).map((pkg) => repoOfPackage.get(pkg)).filter((r) => packaged.has(r));
+      if (inner.length && packaged.has(name)) edges[name] = inner;
+    }
+    return reduceEdges(edges);
+  }
+
+  // Every complete period, split per repo into direct and pulled in: the download total minus
   // whatever another WDK package pinned. One copy, because the dashboard and the key result
   // quoting different numbers from the same data is exactly the fault this loop keeps finding.
   // Attributed across every package and narrowed by the callers: an install another package
@@ -46,26 +60,19 @@ export function createKeyResults(ctx) {
     if (periodSplits.has(file)) return periodSplits.get(file);
     const D = (file && file.daily) || {};
     const cov = coverageOf(D.downloads, file, false);
-    const packaged = Object.keys(file.repos || {}).filter((r) => file.repos[r].package);
+    const packaged = packagedOf(file), edges = edgesOf(file);
     const perRepo = new Map(packaged.map((r) => [r, new Map(seriesBuckets({ [r]: (D.downloads || {})[r] }, [r], { coverage: cov }).map((p) => [p.key, p.y]))]));
-    const repoOfPackage = new Map(Object.entries(file.repos).map(([name, info]) => [info.package, name]));
-    const edges = {};
-    for (const [name, pkgs] of Object.entries(file.deps || {})) {
-      const inner = (pkgs || []).map((pkg) => repoOfPackage.get(pkg)).filter((r) => perRepo.has(r));
-      if (inner.length && perRepo.has(name)) edges[name] = inner;
-    }
-    const direct = reduceEdges(edges);
     // The periods come from all packages summed, so a package quiet in one reads zero there.
     const periods = seriesBuckets(D.downloads, packaged, { coverage: cov }).map((p) => ({ ...p,
-      split: p.y == null ? null : attribute(Object.fromEntries(packaged.map((r) => [r, perRepo.get(r).get(p.key) || 0])), direct) }));
+      split: p.y == null ? null : attribute(Object.fromEntries(packaged.map((r) => [r, perRepo.get(r).get(p.key) || 0])), edges) }));
     periodSplits.set(file, periods);
     return periods;
   }
 
   const withPackage = (file, repos) => repos.filter((r) => file.repos[r] && file.repos[r].package);
 
-  // The selection's downloads per complete period. `y` is the chosen part, a lower bound, so a
-  // chart of it charts demand; `induced` and `total` complete it to what npm reports.
+  // The selection's downloads per complete period. `y` is the direct part, so a chart of it is not
+  // inflated by our own dependency graph; `induced` and `total` complete it to what npm reports.
   function installSeries(file, repos) {
     const mine = withPackage(file, repos);
     if (!mine.length) return [];
@@ -76,25 +83,28 @@ export function createKeyResults(ctx) {
   }
 
   // The last reported period of an install series, as the tile rows and the Dashboard show it:
-  // chosen as the value, and npm's total for the same period, marked when it is an estimate.
+  // direct as the value, and npm's total for the same period, marked when it is an estimate.
   function lastInstalls(inst) {
     const last = lastTwo(inst), period = inst.find((p) => p.key === last.key);
     const total = period ? `${last.estimate ? "≈" : ""}${fmtNum(period.total)}` : "—";
-    return { ...last, total, hint: `at least · ${total} npm downloads in all` };
+    return { ...last, total, hint: `of ${total} npm downloads in all` };
   }
 
-  // Each repo's split (total, chosen, pulled in) for the last reported period.
+  // Each repo's split (total, direct, pulled in) for the last reported period.
   function splitInstalls(file, repos) {
     const last = splitPeriods(file).filter((p) => p.split).pop();
     return { withPackages: withPackage(file, repos), split: last ? last.split : {} };
   }
 
-  /** Just the chosen part, keyed by repo, for weighting. */
-
-  const chosenInstalls = (file, repos) => {
-    const { withPackages, split } = splitInstalls(file, repos);
-    return Object.fromEntries(withPackages.map((r) => [r, split[r] ? split[r].direct : 0]));
-  };
+  // Direct downloads per repo over the last complete week, whatever grain the page shows. They
+  // weight version currency, whose shares are last week's too; weighting by the page's period
+  // made the same data read 13% daily, 9% weekly and 11% monthly.
+  function weeklyDirect(file) {
+    const D = (file && file.daily) || {};
+    const [since, lastDay, gaps] = coverageOf(D.downloads, file, false);
+    const totals = Object.fromEntries(packagedOf(file).map((r) => [r, weeklyTotals((D.downloads || {})[r], lastDay, since, gaps).at(-1) ?? 0]));
+    return Object.fromEntries(Object.entries(attribute(totals, edgesOf(file))).map(([r, s]) => [r, s.direct]));
+  }
 
   // A key result with `metric` reads its current value and progress from public data: the atlas, npm and GitHub
   // through the metrics file. It never reads a number typed by hand.
@@ -161,11 +171,11 @@ export function createKeyResults(ctx) {
       const snap = latestSnapshot();
       out.origin = originFor(m, originContext(publishedRepos()[0]));
       if (!snap || !snap.onLatest) { out.note = "Not collected yet; the next metrics run adds it."; return out; }
-      const pct = weightedCurrency(snap.onLatest, chosenInstalls(metrics(), Object.keys(metrics().repos || {})));
-      if (pct == null) { out.note = "No chosen installs in the window yet."; return out; }
+      const pct = weightedCurrency(snap.onLatest, weeklyDirect(metrics()));
+      if (pct == null) { out.note = "No direct downloads in the window yet."; return out; }
       const counted = Object.keys(snap.onLatest).length;
       Object.assign(out, { current: `${pct}%`, target: `${m.target}%`, progress: Math.min(100, Math.round((100 * pct) / m.target)),
-        unit: `of chosen installs, across ${counted} published packages`, link: "./?page=dashboard&range=weekly", source: "Dashboard, adoption" });
+        unit: `of direct downloads, across ${counted} published packages`, link: "./?page=dashboard&range=weekly", source: "Dashboard, adoption" });
       return out;
     }
     if (m.kind === "issueResponse") {
@@ -222,6 +232,6 @@ export function createKeyResults(ctx) {
   }
 
   return {
-    keyResultsOf, krExplain, renderKrStrip, splitInstalls, installSeries, lastInstalls,
+    keyResultsOf, krExplain, renderKrStrip, splitInstalls, installSeries, lastInstalls, weeklyDirect,
   };
 }
