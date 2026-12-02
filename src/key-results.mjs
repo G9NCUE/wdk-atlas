@@ -38,33 +38,34 @@ export function createKeyResults(ctx) {
 
   const packagedOf = (file) => Object.keys(file.repos || {}).filter((r) => file.repos[r].package);
 
-  // Which packaged repos each one depends on, by the shortest routes only.
-  function edgesOf(file) {
+  // Every daily series the split reads, and who depends on whom by the shortest routes. Partner
+  // modules are one dependent per WDK repo they pull in (partnerPulls): pulled in, never direct.
+  function graphOf(file) {
+    const D = (file && file.daily) || {};
     const repoOfPackage = new Map(Object.entries(file.repos).map(([name, info]) => [info.package, name]));
     const packaged = new Set(packagedOf(file)), edges = {};
+    const series = Object.fromEntries([...packaged].map((r) => [r, (D.downloads || {})[r]]));
     for (const [name, pkgs] of Object.entries(file.deps || {})) {
       const inner = (pkgs || []).map((pkg) => repoOfPackage.get(pkg)).filter((r) => packaged.has(r));
       if (inner.length && packaged.has(name)) edges[name] = inner;
     }
-    return reduceEdges(edges);
+    for (const [r, days] of Object.entries(D.partnerPulls || {})) if (packaged.has(r)) { series[`partners→${r}`] = days; edges[`partners→${r}`] = [r]; }
+    return { series, edges: reduceEdges(edges) };
   }
 
-  // Every complete period, split per repo into direct and pulled in: the download total minus
-  // whatever another WDK package pinned. One copy, because the dashboard and the key result
-  // quoting different numbers from the same data is exactly the fault this loop keeps finding.
-  // Attributed across every package and narrowed by the callers: an install another package
-  // pulled in stays pulled in whether or not that package is selected. Kept per file, since
-  // the Overview, the Dashboard and the key results all ask.
+  // Every complete period, split per repo into direct and pulled in. One copy, so no two pages
+  // quote different numbers from the same data. Attributed across every package, then narrowed
+  // by the callers: what another package pulled in stays pulled in, selected or not.
   const periodSplits = new WeakMap();
   function splitPeriods(file) {
     if (periodSplits.has(file)) return periodSplits.get(file);
     const D = (file && file.daily) || {};
     const cov = coverageOf(D.downloads, file, false);
-    const packaged = packagedOf(file), edges = edgesOf(file);
-    const perRepo = new Map(packaged.map((r) => [r, new Map(seriesBuckets({ [r]: (D.downloads || {})[r] }, [r], { coverage: cov }).map((p) => [p.key, p.y]))]));
-    // The periods come from all packages summed, so a package quiet in one reads zero there.
-    const periods = seriesBuckets(D.downloads, packaged, { coverage: cov }).map((p) => ({ ...p,
-      split: p.y == null ? null : attribute(Object.fromEntries(packaged.map((r) => [r, perRepo.get(r).get(p.key) || 0])), edges) }));
+    const { series, edges } = graphOf(file), names = Object.keys(series);
+    const perName = new Map(names.map((r) => [r, new Map(seriesBuckets({ [r]: series[r] }, [r], { coverage: cov }).map((p) => [p.key, p.y]))]));
+    // The periods come from our packages summed, so a package quiet in one reads zero there.
+    const periods = seriesBuckets(D.downloads, packagedOf(file), { coverage: cov }).map((p) => ({ ...p,
+      split: p.y == null ? null : attribute(Object.fromEntries(names.map((r) => [r, perName.get(r).get(p.key) || 0])), edges) }));
     periodSplits.set(file, periods);
     return periods;
   }
@@ -96,14 +97,14 @@ export function createKeyResults(ctx) {
     return { withPackages: withPackage(file, repos), split: last ? last.split : {} };
   }
 
-  // Direct downloads per repo over the last complete week, whatever grain the page shows. They
-  // weight version currency, whose shares are last week's too; weighting by the page's period
-  // made the same data read 13% daily, 9% weekly and 11% monthly.
+  // Direct downloads per repo over the last complete week, whatever grain the page shows: the
+  // weights of version currency, whose shares are last week's too.
   function weeklyDirect(file) {
     const D = (file && file.daily) || {};
     const [since, lastDay, gaps] = coverageOf(D.downloads, file, false);
-    const totals = Object.fromEntries(packagedOf(file).map((r) => [r, weeklyTotals((D.downloads || {})[r], lastDay, since, gaps).at(-1) ?? 0]));
-    return Object.fromEntries(Object.entries(attribute(totals, edgesOf(file))).map(([r, s]) => [r, s.direct]));
+    const { series, edges } = graphOf(file);
+    const totals = Object.fromEntries(Object.entries(series).map(([r, days]) => [r, weeklyTotals(days, lastDay, since, gaps).at(-1) ?? 0]));
+    return Object.fromEntries(Object.entries(attribute(totals, edges)).map(([r, s]) => [r, s.direct]));
   }
 
   // A key result with `metric` reads its current value and progress from public data: the atlas, npm and GitHub

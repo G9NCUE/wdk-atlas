@@ -3,6 +3,8 @@
 // else's, what a repository's package.json says its package is called, and which days of a
 // download range are trustworthy.
 
+import { reduceEdges } from "../../lib/adoption.mjs";
+
 /** The owner and name in a GitHub repository address, or null. */
 export function repoParts(url) {
   const m = /github\.com\/([^/]+)\/([^/#?]+)/.exec(url || "");
@@ -84,4 +86,28 @@ export function trimDownloads(range) {
   const lastLeft = Object.keys(days).sort().pop();
   if (lastLeft) delete days[lastLeft];
   return days;
+}
+
+/**
+ * Downloads of partner modules per day, keyed by the WDK repo each one pulls in.
+ *
+ * A partner's module installs the WDK packages it depends on, so its downloads are downloads of
+ * ours that nobody asked for directly. Only the shortest route counts: a module naming
+ * wdk-wallet-evm-erc-4337 and, through it, wdk-wallet-evm is one install of each, already in
+ * erc-4337's own total. `partners` is { npm name: { pins: [our npm names], downloads: { day: n } } },
+ * `ourDeps` the collector's repo -> [our npm names], `repoOf` our npm name -> repo. A day nobody
+ * downloaded is left out: the pages read a missing day as zero, and every page fetches this file.
+ */
+export function partnerPulls(partners, ourDeps, repoOf) {
+  const toRepos = (pkgs) => (pkgs || []).map((p) => repoOf.get(p)).filter(Boolean);
+  const ours = Object.fromEntries(Object.entries(ourDeps || {}).map(([r, pkgs]) => [r, toRepos(pkgs)]));
+  const out = {};
+  for (const [name, { pins, downloads }] of Object.entries(partners || {})) {
+    const key = `partner:${name}`; // never a repo name
+    for (const r of reduceEdges({ ...ours, [key]: toRepos(pins) })[key]) {
+      out[r] ??= {};
+      for (const [d, n] of Object.entries(downloads || {})) if (n) out[r][d] = (out[r][d] || 0) + n;
+    }
+  }
+  return out;
 }

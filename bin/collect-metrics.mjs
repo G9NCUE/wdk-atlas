@@ -19,6 +19,8 @@
 //                                                         on every run; issues for the last 30 days, older days kept
 //              issueResponse: { repo: { "YYYY-MM-DD": [hours to first response, -1 if none yet] } }
 //              externalAuthorsOpened | externalAuthorsMerged: { repo: { "YYYY-MM-DD": { login: n } } }
+//              partnerPulls: { repo: { "YYYY-MM-DD": n } }   downloads of third-party packages that depend on the
+//                repo, by the shortest route (bin/lib/packages.mjs partnerPulls): installs of ours nobody chose directly
 //   authors:   { login: GitHub's association label last seen }   external authors only
 //   snapshots: { "YYYY-MM-DD": { stars, forks, openIssues, openPrs, contributors: { repo: count }, published: [repo…],
 //                ci: { repo: conclusion of the last completed run on the default branch },
@@ -48,7 +50,8 @@
 //   nothing here grades somebody else's CI, audits or issues, and the GitHub
 //   searches above are scoped to the org. A file of its own, so the four pages that read
 //   metrics.json do not pay for series only the Dashboard's third-party section draws, and so
-//   no first-party figure or key result can pick up an outside package by accident.
+//   no first-party figure or key result can pick up an outside package by accident. The one
+//   deliberate crossing is daily.partnerPulls in metrics.json, and it only ever subtracts.
 //   packages:   { npm name: { module, title, publisher, repo, downloads: { "YYYY-MM-DD": n },
 //                             since: the day npm first saw it, allTime: downloads from that day to the last reported one,
 //                             releases: { "YYYY-MM-DD": version } inside the retention window,
@@ -77,7 +80,7 @@ import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { loadAtlas, ROOT } from "./lib/load-atlas.mjs";
 import { summarise } from "./lib/summary.mjs";
-import { measuredUnder, thirdPartyModules, repoParts, packageNameOf, trimDownloads, rangeChunks } from "./lib/packages.mjs";
+import { measuredUnder, thirdPartyModules, repoParts, packageNameOf, trimDownloads, rangeChunks, partnerPulls } from "./lib/packages.mjs";
 import { pullsSince } from "./lib/pulls.mjs";
 import { listing, profile } from "./lib/census.mjs";
 import { aggregate } from "../lib/projects.mjs";
@@ -306,6 +309,7 @@ try {
   if (existsSync(THIRD_OUT)) { try { const f = JSON.parse(readFileSync(THIRD_OUT, "utf8")); if (f.schema === 1) lastThird = f; } catch {} }
   const known = new Map(Object.entries(lastThird.packages || {}).map(([pkg, info]) => [info.module, pkg]));
   const third = { schema: 1, org: ORG, updated: null, packages: {}, unmeasured: [] };
+  const partnerPins = {}; // npm name -> the WDK packages its latest release depends on
   for (const m of thirdPartyModules(atlas.modules, ORG, THIRD_PARTY_REPOS)) {
     const about = { module: m.id, title: m.title || m.id, publisher: m.publisher, repo: m.repo || null, ...(m.hostedByOrg ? { hostedByOrg: true } : {}) };
     let pkg = m.package || null, reason = null;
@@ -320,6 +324,8 @@ try {
     if (!pkg) { third.unmeasured.push({ ...about, reason }); continue; }
     const meta = await npmJson(`https://registry.npmjs.org/${pkg.replace("/", "%2F")}`);
     if (!meta || !meta["dist-tags"]) { third.unmeasured.push({ ...about, reason: `${pkg} is not on npm` }); continue; }
+    const latestRelease = meta.versions && meta.versions[meta["dist-tags"].latest];
+    partnerPins[pkg] = internalDeps(latestRelease && latestRelease.dependencies, ourPackages);
     const range = await npmJson(`https://api.npmjs.org/downloads/range/${from}:${today}/${pkg}`);
     // All time: from the day npm first saw the package, in the pieces its range endpoint will
     // answer. One or two extra calls per package, and only here, where there are a dozen.
@@ -340,9 +346,13 @@ try {
     await sleep(120);
   }
   third.updated = new Date().toISOString();
+  // Partner modules install the WDK packages they depend on: those downloads are pulled in, not direct.
+  const pulls = partnerPulls(Object.fromEntries(Object.entries(third.packages).map(([pkg, info]) => [pkg, { pins: partnerPins[pkg], downloads: info.downloads }])),
+    deps, new Map(Object.entries(repos).filter(([, r]) => r.package).map(([name, r]) => [r.package, name])));
 
   if (NPM_ONLY) {
     file.daily.downloads = downloads;
+    file.daily.partnerPulls = pulls;
     file.releases = releases;
     file.deps = deps;
     for (const [name, r] of Object.entries(repos)) if (r.version && file.repos[name]) file.repos[name].version = r.version;
@@ -560,6 +570,7 @@ try {
   snap.currency = currencyByRepo;
   snap.onLatest = latestByRepo;
   file.deps = deps;
+  file.daily.partnerPulls = pulls;
   file.snapshots[today] = snap;
   file.contributors = contributorsByRepo;
   file.owners = ownersByRepo;

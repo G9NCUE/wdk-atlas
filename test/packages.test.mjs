@@ -2,7 +2,7 @@
 // never appears, or one of ours counted as somebody else's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { repoParts, measuredUnder, thirdPartyModules, packageNameOf, trimDownloads, rangeChunks } from "../bin/lib/packages.mjs";
+import { repoParts, measuredUnder, thirdPartyModules, packageNameOf, trimDownloads, rangeChunks, partnerPulls } from "../bin/lib/packages.mjs";
 
 test("splits a long range into pieces npm will answer, touching every day once", () => {
   const chunks = rangeChunks("2024-01-01", "2026-09-23");
@@ -74,4 +74,18 @@ test("a zero inside the range is a real quiet day and stays", () => {
 test("an empty or missing range is an empty series, not a crash", () => {
   assert.deepEqual(trimDownloads(null), {});
   assert.deepEqual(trimDownloads({ downloads: [] }), {});
+});
+
+test("a partner's downloads pull in only the WDK packages at the end of its shortest routes", () => {
+  const repoOf = new Map([["@t/wallet", "wallet"], ["@t/evm", "evm"], ["@t/erc", "erc"], ["@t/tron", "tron"], ["@t/fail", "fail"]]);
+  const ourDeps = { erc: ["@t/wallet", "@t/evm", "@t/fail"], evm: ["@t/wallet", "@t/fail"], tron: ["@t/wallet"] };
+  const partners = {
+    "@morpho/lending": { pins: ["@t/wallet", "@t/evm", "@t/erc"], downloads: { "2026-11-20": 10, "2026-11-21": 4 } },
+    "@rhino/swidge": { pins: ["@t/wallet", "@t/tron", "@t/erc", "left-pad"], downloads: { "2026-11-19": 0, "2026-11-20": 5 } },
+    "@other/none": { pins: [], downloads: { "2026-11-20": 99 } },
+  };
+  assert.deepEqual(partnerPulls(partners, ourDeps, repoOf), {
+    erc: { "2026-11-20": 15, "2026-11-21": 4 },
+    tron: { "2026-11-20": 5 },
+  });
 });
