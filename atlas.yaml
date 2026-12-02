@@ -1380,9 +1380,9 @@ roadmap:
   - id: zero-evm
     northStar: ecosystem
     label: ZERO integration in the EVM wallet
-    summary: Support ZERO, a new chain with mainnet announced for 30 November, in the EVM wallet. Its two zones are listed as EVM, so this should be configuration; if not, it becomes a new wallet module. No network address or final chain ID is public yet.
+    summary: Support ZERO, a new chain whose mainnet is now live, in the EVM wallet. Its EVM zone works with the existing wallet as is, no code changes. Tested on mainnet except a real transfer, which waits on test tokens. The compatibility note is in review (wdk-wallet-evm#164).
     quarter: 2026Q4
-    status: planned
+    status: wip
     modules: [wdk-wallet-evm]
   - id: new-chains
     northStar: ecosystem
@@ -1731,16 +1731,16 @@ roadmap:
   - id: safe-signing
     northStar: kit
     label: Smart accounts sign as the Safe
-    summary: Smart-account wallets sign messages as the Safe itself, so contracts that check the Safe accept them, released in beta.26 on 13 November 2026. Merged and awaiting release, keeping an existing Safe after an owner change, and signatures that check out before the Safe is deployed.
+    summary: Smart-account wallets sign messages as the Safe itself, so contracts that check the Safe accept them. Released in beta.26 on 17 November 2026; beta.27 on 1 December added keeping an existing Safe after an owner change, and signatures that check out before the Safe is deployed.
     quarter: 2026Q4
-    status: wip
+    status: done
     modules: [wdk-wallet-evm-erc-4337]
   - id: walletconnect-starter
     northStar: ecosystem
     label: WalletConnect in the React Native starter
-    summary: Websites and apps connect to the React Native starter through WalletConnect and ask it to sign messages; the user approves each connection and each signature. The connection runs beside the wallets and never touches the keys. In review since 11 November 2026 (wdk-starter-react-native#81).
+    summary: Websites and apps connect to the React Native starter through WalletConnect and ask it to sign messages and send transactions; the user approves each connection and each request. The connection runs beside the wallets and never touches the keys. Merged on 26 November 2026 (wdk-starter-react-native#81).
     quarter: 2026Q4
-    status: wip
+    status: done
     modules: [wdk-starter-react-native]
   - id: repo-cleanup
     northStar: ecosystem
