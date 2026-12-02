@@ -92,7 +92,7 @@ function m3() {
 }
 
 // ---- M4 ---------------------------------------------------------------------------------
-// 53% of WDK download volume is the dependency graph echoing. Published whole, it misleads.
+// Most of WDK download volume is packages installing each other. Published whole, it misleads.
 function m4() {
   const publishesDownloads = /npm downloads/.test(APP);
   // Triggered by a label in the pages, so a rename would silence it. Absence is "not run".

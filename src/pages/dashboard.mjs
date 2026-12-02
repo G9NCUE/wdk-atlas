@@ -22,9 +22,9 @@ export default function createDashboardPage(ctx) {
 
   const { query, setUrlParams, atlas, onUrlChange, poster, unscoped, walletRepos, publishedRepos, loadMetrics, loadProjects, loadThirdParty,
     readinessFact, SERIES, fmtNum, deltaPill, trendPill, defFor, defTip, statTile, lineChart,
-    releaseMarks, groupedBars, hBars, exportControls, chartCard, dashSection, GRAINS, grain,
+    releaseMarks, groupedBars, hBars, stackedBars, exportControls, chartCard, dashSection, GRAINS, grain,
     bucketKey, bucketLabel, coverageOf, seriesBuckets, lastTwo, snapshotSeries, coverageNote, gapNote, fmtLast, periodRows,
-    splitInstalls, keyResultsOf, firstFullMonth, unit, renderThirdParty } = ctx;
+    splitInstalls, installSeries, keyResultsOf, firstFullMonth, unit, renderThirdParty } = ctx;
 
   const SEL_KEY = "atlas:dash:repos";
 
@@ -139,18 +139,15 @@ export default function createDashboardPage(ctx) {
     const people = uniq(file.contributors || latest.contributors);
     const D = file.daily || {};
     const dlCov = coverageOf(D.downloads, file, false), evCov = coverageOf(D.prsOpened, file, true);
-    const dl = seriesBuckets(D.downloads, selected, { coverage: dlCov });
     const ev = (series) => seriesBuckets(series, selected, { coverage: evCov, fill: true });
     const prsO = ev(D.prsOpened), prsM = ev(D.prsMerged);
     const xO = ev(D.externalPrsOpened), xM = ev(D.externalPrsMerged);
     const isO = ev(D.issuesOpened), isC = ev(D.issuesClosed);
     const backlogSeries = snapshotSeries(snaps, "openIssues", selected);
     const contribSeries = snapshotSeries(snaps, "contributors", selected, (vals) => vals.reduce((n, v) => n + (Array.isArray(v) ? v.length : v), 0));
-    const dlLast = lastTwo(dl);
     const align = (a, b) => { const keys = [...new Set([...a, ...b].map((p) => p.key))].sort(); const at = (s, k) => (s.find((p) => p.key === k) || {}).y || 0; return { cats: keys.map(bucketLabel), a: keys.map((k) => at(a, k)), b: keys.map((k) => at(b, k)) }; };
     const pr = align(prsO, prsM), xpr = align(xO, xM), iss = align(isO, isC);
     const published = (latest.published || []).filter((r) => selected.includes(r)).length;
-    const withPkg = selected.filter((r) => file.repos[r].package).length;
     const stable = selected.filter((r) => readinessFact("stable", r, latest)).length;
     const krs = new Map((atlas.northStars || []).flatMap((star) => keyResultsOf(star)).map((kr) => [kr.id, kr]));
     const feeds = (id) => { const kr = krs.get(id); return kr ? { id, label: `${kr.label}${kr.target != null ? ` · target ${kr.target}` : ""}` } : null; };
@@ -163,21 +160,29 @@ export default function createDashboardPage(ctx) {
     const naming = projects && namingAny(projects.repos, tracked);
     const census = naming ? { measured: projects.measured, ...aggregate(naming) } : file.adopters;
 
-    // Downloads for the last complete period, per package, then split.
+    // Downloads per complete period and per package, split into chosen and pulled in.
     //
     // Internal dependencies are pinned to an exact version, so an install of a package that
     // something else pins is attributable to whatever pinned it. Induced is an upper bound,
     // because a cache means a dependent install does not always fetch the dependency again;
-    // chosen is therefore a lower bound. Both are bounds, and the page says so.
-    const { withPackages, split, edges } = splitInstalls(file, selected);
+    // chosen is therefore a lower bound. Both are bounds, and the page says so. Chosen is the
+    // headline: the raw total counts one install of a wallet three or four times, and was
+    // quoted as if it were demand.
+    const inst = installSeries(file, selected);
+    const instLast = lastTwo(inst);
+    const lastPeriod = inst.find((p) => p.key === instLast.key) || {};
+    const { withPackages, split } = splitInstalls(file, selected);
     const partOf = (r, part) => (split[r] ? split[r][part] : 0);
-    const chosenTotal = withPackages.reduce((n, r) => n + partOf(r, "direct"), 0);
-    const inducedTotal = withPackages.reduce((n, r) => n + partOf(r, "induced"), 0);
-    const rank = (part) => withPackages
-      .map((r) => ({ label: unscoped(file.repos[r].package), hint: file.repos[r].title !== r ? file.repos[r].title : "", value: partOf(r, part) }))
-      .filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, 8);
-    const byPackage = rank("direct");
-    const byInduced = rank("induced");
+    // Every package as one bar, chosen then pulled in, so the bars add up to what npm reports.
+    // The ten largest, then the rest in one row: thirty bars would be a table.
+    const byTotal = withPackages
+      .map((r) => ({ label: unscoped(file.repos[r].package), hint: file.repos[r].title !== r ? file.repos[r].title : "", value: partOf(r, "total"), parts: [partOf(r, "direct"), partOf(r, "induced")] }))
+      .filter((row) => row.value > 0).sort((a, b) => b.value - a.value);
+    const rest = byTotal.slice(10);
+    const restSum = (pick) => rest.reduce((n, r) => n + pick(r), 0);
+    const packageRows = rest.length > 1
+      ? [...byTotal.slice(0, 10), { label: `${rest.length} more`, value: restSum((r) => r.value), parts: [restSum((r) => r.parts[0]), restSum((r) => r.parts[1])] }]
+      : byTotal;
     // Retention, as far as public data can show it.
     //
     // Weighted by chosen installs rather than by all of them. An install that another WDK package
@@ -196,19 +201,12 @@ export default function createDashboardPage(ctx) {
     const supportFrom = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
     const supportStats = responseStats(D.issueResponse, { withinHours: 168, from: supportFrom, repos: selected });
 
-    const splitHint = Object.keys(edges).length
-      ? el("span", null,
-          el("span", withTip({}, defTip(defFor("downloads-direct")), "chosen"), `${fmtNum(chosenTotal)} or more chosen`),
-          " · ",
-          el("span", withTip({}, defTip(defFor("downloads-induced")), "pulled in"), `${fmtNum(inducedTotal)} or fewer pulled in`))
-      : null;
-
     // The order is the argument, and the row is now only the numbers that carry one. Stars and
     // the open-issue level were demoted by the review and removed by the PM. Both keep their
     // chart further down the page, where a count is context rather than a headline.
     const tiles = el("div", { class: "tiles" },
       census && statTile(defFor("dependents"), "Projects depending on WDK", fmtNum(census.projects), el("span", { class: "delta none" }, `${census.building} still building`), `public repos, counted ${census.measured}`),
-      statTile(defFor("downloads"), `npm downloads, last full ${unit}`, fmtLast(dlLast), trendPill("downloads", dl), splitHint || (dlLast.key ? `${withPkg} package${withPkg === 1 ? "" : "s"}` : coverageNote(dlCov))),
+      statTile(defFor("downloads-direct"), `Chosen installs, last full ${unit}`, fmtLast(instLast), trendPill("downloads-direct", inst), instLast.key ? `at least · ${lastPeriod.estimate ? "≈" : ""}${fmtNum(lastPeriod.total)} npm downloads in all` : coverageNote(dlCov)),
       currencyPct != null && statTile(defFor("version-currency"), "Version currency", `${currencyPct}%`,
         el("span", { class: "delta none" }, `${currencyRepos.length} package${currencyRepos.length === 1 ? "" : "s"}`),
         `median ${medianShare}% per package`),
@@ -228,15 +226,17 @@ export default function createDashboardPage(ctx) {
     const series2 = (cats, a, b, ca, cb) => ({ ...exportMeta, columns: ["period", ca, cb], rows: cats.map((c, i) => [c, a[i], b[i]]) });
 
     const adoption = dashSection("Adoption & growth", [
-      chartCard(defFor("downloads"), `npm downloads per ${unit}`, fmtLast(dlLast), trendPill("downloads", dl), dl.length ? lineChart(dl, { marks: releaseMarks((r) => (file.releases || {})[r], selected, (r) => unscoped(file.repos[r] && file.repos[r].package) || r) }) : el("p", { class: "chart-foot" }, coverageNote(dlCov)), ["Ticks mark releases.", gapNote(dl), "The current period is left out; npm reports late."].filter(Boolean).join(" "),
-        { ...exportMeta, columns: ["period", "downloads", "note"], rows: periodRows(dl) }),
-      chartCard(defFor("downloads-direct"), `Chosen installs by package, last full ${unit}`, fmtNum(chosenTotal), null, hBars(byPackage, { color: SERIES[1] }), "Top eight. A lower bound.",
-        { ...exportMeta, columns: ["package", "title", "chosen installs, at least"], rows: byPackage.map((r) => [r.label, r.hint, r.value]) }),
+      chartCard(defFor("downloads-direct"), `Chosen installs per ${unit}`, fmtLast(instLast), trendPill("downloads-direct", inst), inst.length ? lineChart(inst, { marks: releaseMarks((r) => (file.releases || {})[r], selected, (r) => unscoped(file.repos[r] && file.repos[r].package) || r) }) : el("p", { class: "chart-foot" }, coverageNote(dlCov)), ["At least this many.", "Ticks mark releases.", gapNote(inst), "The current period is left out; npm reports late."].filter(Boolean).join(" "),
+        { ...exportMeta, columns: ["period", "chosen installs, at least", "pulled in, at most", "npm downloads", "note"], rows: periodRows(inst).map(([k, y, note], i) => [k, y, inst[i].induced, inst[i].total, note]) }),
+      chartCard(defFor("downloads"), `npm downloads by package, last full ${unit}`, `${lastPeriod.estimate ? "≈" : ""}${fmtNum(lastPeriod.total)}`, null,
+        packageRows.length ? stackedBars(packageRows, [
+          { label: "Chosen", tip: defTip(defFor("downloads-direct")), color: SERIES[1] },
+          { label: "Pulled in", tip: defTip(defFor("downloads-induced")), color: SERIES[2] },
+        ]) : el("p", { class: "chart-foot" }, "No downloads in the period."), "Chosen is at least, pulled in at most. Together they are what npm reports.",
+        { ...exportMeta, columns: ["package", "title", "chosen installs, at least", "pulled in, at most", "npm downloads"], rows: byTotal.map((r) => [r.label, r.hint, r.parts[0], r.parts[1], r.value]) }),
       byCurrency.length ? chartCard(defFor("version-currency"), "Installs on the latest release, by package", currencyPct == null ? null : `${currencyPct}%`, null,
         hBars(byCurrency, { color: SERIES[0], unit: "%", scale: 100 }), "Of the packages people chose, the eight furthest behind.",
         { ...exportMeta, columns: ["package", "share of installs on the latest release"], rows: byCurrency.map((r) => [r.label, r.value]) }) : null,
-      byInduced.length ? chartCard(defFor("downloads-induced"), `Pulled in as a dependency, last full ${unit}`, fmtNum(inducedTotal), null, hBars(byInduced, { color: SERIES[2] }), "Top eight. An upper bound.",
-        { ...exportMeta, columns: ["package", "title", "pulled in, at most"], rows: byInduced.map((r) => [r.label, r.hint, r.value]) }) : null,
     ]);
     // External contributors over the same complete periods the pull request charts show.
     const windowKeys = new Set([...prsO, ...prsM].map((p) => p.key));

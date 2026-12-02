@@ -17,7 +17,7 @@ export function createKeyResults(ctx) {
   use(ctx, createSeries);
 
   const { dataUrl, atlas, metrics, orgName, privateModules, walletRepos, examplesRepoUrl,
-    publishedRepos, latestSnapshot, readinessFact, coverageOf, seriesBuckets, lastTwo, lastWholeDay } = ctx;
+    publishedRepos, latestSnapshot, readinessFact, coverageOf, seriesBuckets, lastWholeDay } = ctx;
 
   // A link to the very file the page fetched. dataUrl gives an absolute address, and the link
   // allow-list refuses plain http, so a same-origin address is handed over as a path: the link
@@ -35,24 +35,49 @@ export function createKeyResults(ctx) {
     return { org: orgName(), repo, pkg: info ? info.package : null, examplesUrl: examplesRepoUrl(), atlasUrl: dataHref("atlas.yaml") };
   }
 
-  // Chosen installs per repo for the last complete period: the download total minus whatever
-  // another WDK package pinned. One copy, because the dashboard and the key result quoting
-  // different numbers from the same data is exactly the fault this loop keeps finding.
-  // Attributed across every package, then narrowed to `repos`: an install another package
-  // pulled in stays pulled in whether or not that package is selected.
-  function splitInstalls(file, repos) {
+  // Every complete period, split per repo into chosen and pulled in: the download total minus
+  // whatever another WDK package pinned. One copy, because the dashboard and the key result
+  // quoting different numbers from the same data is exactly the fault this loop keeps finding.
+  // Attributed across every package and narrowed by the callers: an install another package
+  // pulled in stays pulled in whether or not that package is selected. Kept per file, since
+  // the Overview, the Dashboard and the key results all ask.
+  const periodSplits = new WeakMap();
+  function splitPeriods(file) {
+    if (periodSplits.has(file)) return periodSplits.get(file);
     const D = (file && file.daily) || {};
     const cov = coverageOf(D.downloads, file, false);
     const packaged = Object.keys(file.repos || {}).filter((r) => file.repos[r].package);
-    const withPackages = repos.filter((r) => file.repos[r] && file.repos[r].package);
-    const totals = Object.fromEntries(packaged.map((r) => [r, lastTwo(seriesBuckets({ [r]: (D.downloads || {})[r] }, [r], { coverage: cov })).now || 0]));
+    const perRepo = new Map(packaged.map((r) => [r, new Map(seriesBuckets({ [r]: (D.downloads || {})[r] }, [r], { coverage: cov }).map((p) => [p.key, p.y]))]));
     const repoOfPackage = new Map(Object.entries(file.repos).map(([name, info]) => [info.package, name]));
     const edges = {};
     for (const [name, pkgs] of Object.entries(file.deps || {})) {
-      const inner = (pkgs || []).map((pkg) => repoOfPackage.get(pkg)).filter((r) => r && totals[r] != null);
-      if (inner.length && totals[name] != null) edges[name] = inner;
+      const inner = (pkgs || []).map((pkg) => repoOfPackage.get(pkg)).filter((r) => perRepo.has(r));
+      if (inner.length && perRepo.has(name)) edges[name] = inner;
     }
-    return { withPackages, split: attribute(totals, edges), edges };
+    // The periods come from all packages summed, so a package quiet in one reads zero there.
+    const periods = seriesBuckets(D.downloads, packaged, { coverage: cov }).map((p) => ({ ...p,
+      split: p.y == null ? null : attribute(Object.fromEntries(packaged.map((r) => [r, perRepo.get(r).get(p.key) || 0])), edges) }));
+    const out = { periods, edges };
+    periodSplits.set(file, out);
+    return out;
+  }
+
+  // The selection's downloads per complete period. `y` is the chosen part, a lower bound, so a
+  // chart of it charts demand; `induced` and `total` complete it to what npm reports.
+  function installSeries(file, repos) {
+    const mine = repos.filter((r) => file.repos[r] && file.repos[r].package);
+    if (!mine.length) return [];
+    const sum = (split, part) => mine.reduce((n, r) => n + (split[r] ? split[r][part] : 0), 0);
+    return splitPeriods(file).periods.map(({ split, ...p }) => (split
+      ? { ...p, y: sum(split, "direct"), induced: sum(split, "induced"), total: sum(split, "total") }
+      : { ...p, y: null, induced: null, total: null }));
+  }
+
+  // Chosen installs per repo for the last reported period.
+  function splitInstalls(file, repos) {
+    const { periods, edges } = splitPeriods(file);
+    const last = periods.filter((p) => p.split).pop();
+    return { withPackages: repos.filter((r) => file.repos[r] && file.repos[r].package), split: last ? last.split : {}, edges };
   }
 
   /** Just the chosen part, keyed by repo, for weighting. */
@@ -188,6 +213,6 @@ export function createKeyResults(ctx) {
   }
 
   return {
-    keyResultsOf, krExplain, renderKrStrip, splitInstalls,
+    keyResultsOf, krExplain, renderKrStrip, splitInstalls, installSeries,
   };
 }

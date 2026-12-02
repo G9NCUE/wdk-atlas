@@ -2426,6 +2426,8 @@
   .hbar-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--font-mono); font-size: 12px; color: var(--secondary); }
   .hbar-track { height: 10px; border-radius: 3px; background: var(--line-subtle); overflow: hidden; }
   .hbar-fill { display: block; height: 100%; border-radius: 3px; }
+  .hbar-track.stack { display: flex; }
+  .hbar-track.stack .hbar-fill { flex: none; border-radius: 0; }
   .hbar-value { font-family: var(--font-mono); text-align: right; color: var(--ink); }
 
   .dash-note { margin: 0; max-width: 90ch; font-size: 12px; line-height: 16px; color: var(--secondary); }
@@ -2723,7 +2725,7 @@
   .kr-secondary { display: flex; gap: 10px; }
   .kr-data, .kr-view { color: var(--text-muted); font-size: 12px; }
 
-  .kr-col-value .has-tip[data-tip]::after, .brief-kr-value.has-tip[data-tip]::after { left: auto; right: 0; }
+  .kr-col-value .has-tip[data-tip]::after, .brief-kr-value.has-tip[data-tip]::after, .hbar-value.has-tip[data-tip]::after { left: auto; right: 0; }
 
   /* ---- Phones: one column everywhere, tables and timelines scroll inside their own box ------------ */
   /* The key results grid is minmax(0, 1fr) plus four fixed columns of 150, 190, 200 and 130,

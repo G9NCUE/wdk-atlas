@@ -165,6 +165,18 @@ export function createSeries(ctx) {
       el("span", { class: "hbar-value" }, `${fmtNum(r.value)}${unit}`))));
   }
 
+  // The same bars split into parts, the whole as the value, so the rows add up to the headline.
+  // `parts` is [{ label, tip, color }]; each row carries its values in that order.
+  function stackedBars(rows, parts) {
+    const max = Math.max(1, ...rows.map((r) => r.value));
+    return el("div", { class: "chart-box" },
+      el("div", { class: "hbars" }, rows.map((r) => el("div", { class: "hbar" },
+        el("span", { class: "hbar-label" }, r.label),
+        el("span", { class: "hbar-track stack" }, r.parts.map((v, i) => el("span", { class: "hbar-fill", style: `width:${pct((100 * v) / max)}%;background:${parts[i].color}` }))),
+        el("span", withTip({ class: "hbar-value" }, parts.map((p, i) => `${p.label}: ${r.parts[i].toLocaleString()}`).join("\n"), r.label), fmtNum(r.value))))),
+      el("ul", { class: "legend-row" }, parts.map((p) => el("li", withTip({}, p.tip, p.label), el("i", { style: `background:${p.color}` }), p.label))));
+  }
+
   // Handing a file to the reader. The address is a blob this page built a moment ago from its
   // own data, so it never passes through the link allow-list, which exists to judge addresses
   // that came from somewhere else. It is revoked once the browser has taken it.
@@ -314,7 +326,7 @@ export function createSeries(ctx) {
 
   return {
     firstFullMonth, unit, GRAINS, SERIES, bucketKey, bucketLabel, chartCard, countedTip, coverageNote, coverageOf,
-    dashSection, defFor, defTip, deltaPill, exportControls, fmtLast, fmtNum, gapNote, grain, groupedBars, hBars,
+    dashSection, defFor, defTip, deltaPill, exportControls, fmtLast, fmtNum, gapNote, grain, groupedBars, hBars, stackedBars,
     lastTwo, lastWholeDay, lineChart, periodRows, releaseMarks, seriesBuckets, snapshotSeries, statTile, trendPill,
   };
 }

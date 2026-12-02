@@ -16,7 +16,7 @@ export default function createOverviewPage(ctx) {
 
   const { atlas, roadmapItems, privateModules, loadMetrics, readinessFact, fmtNum, deltaPill,
     trendPill, defFor, countedTip, statTile, grain, coverageOf, seriesBuckets, lastTwo, fmtLast, keyResultsOf,
-    krExplain, unit } = ctx;
+    krExplain, installSeries, unit } = ctx;
 
   function briefItem(item) {
     const late = isLate(item);
@@ -40,7 +40,7 @@ export default function createOverviewPage(ctx) {
     const all = Object.keys(file.repos || {}).sort();
     const snaps = file.snapshots || {}; const snapDays = Object.keys(snaps).sort(); const latest = snaps[snapDays[snapDays.length - 1]] || {};
     const D = file.daily || {};
-    const dl = seriesBuckets(D.downloads, all, { coverage: coverageOf(D.downloads, file, false) });
+    const inst = installSeries(file, all), instLast = lastTwo(inst), lastPeriod = inst.find((p) => p.key === instLast.key) || {};
     const xM = seriesBuckets(D.externalPrsMerged, all, { coverage: coverageOf(D.prsOpened, file, true), fill: true });
     const sum4 = (pts) => pts.slice(-4).reduce((a, p) => a + p.y, 0);
     const prev4 = (pts) => (pts.length >= 8 ? pts.slice(-8, -4).reduce((a, p) => a + p.y, 0) : null);
@@ -48,7 +48,7 @@ export default function createOverviewPage(ctx) {
     const people = new Set(all.flatMap((r) => (file.contributors || {})[r] || [])).size;
     return el("div", { class: "tiles brief-tiles" },
       file.adopters && statTile(defFor("dependents"), "Projects depending on WDK", fmtNum(file.adopters.projects), null, `${file.adopters.building} still building`),
-      statTile(defFor("downloads"), `npm downloads, last full ${unit}`, fmtLast(lastTwo(dl)), trendPill("downloads", dl), `${published.length} packages`),
+      statTile(defFor("downloads-direct"), `Chosen installs, last full ${unit}`, fmtLast(instLast), trendPill("downloads-direct", inst), instLast.key ? `at least · ${lastPeriod.estimate ? "≈" : ""}${fmtNum(lastPeriod.total)} npm downloads in all` : `${published.length} packages`),
       statTile(defFor("external-prs-merged"), `External pull requests merged, last 4 ${unit}s`, xM.length ? String(sum4(xM)) : "—", deltaPill("external-prs-merged", xM.length ? sum4(xM) : null, prev4(xM), { note: "vs prev 4" }), "Tether team excluded"),
       statTile(defFor("contributors"), "Contributors", String(people), null, "people with commits, bots excluded"),
       statTile(defFor("packages-published"), "Packages published", String(published.length), el("span", { class: "delta none" }, `${stable} stable · ${published.length - stable} in beta`), "on npm, first party"),

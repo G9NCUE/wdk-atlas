@@ -109,7 +109,11 @@ const VENDOR = {
 // 2026-11-25, +1 KB on map, roadmap and results: four roadmap items (Safe signing, WalletConnect in
 // the starter, grants, the website revamp), 0.34 KB of atlas.yaml on every page. Measured map 77.18,
 // dev 75.61, overview 101.81, roadmap 105.22, results 100.27, dashboard 114.43.
-const BUDGET_KB = { map: 78, dev: 76, overview: 102, roadmap: 106, results: 101, dashboard: 115 };
+// 2026-12-02, +1 KB on overview and dashboard: chosen installs became the download headline, split
+// per period rather than for the last one only, and the dashboard draws every package as one bar
+// split into chosen and pulled in. Measured map 77.21, dev 75.63, overview 102.48, roadmap 105.80,
+// results 100.85, dashboard 115.26.
+const BUDGET_KB = { map: 78, dev: 76, overview: 103, roadmap: 106, results: 101, dashboard: 116 };
 const DATA_KB = { "data/metrics.json": 85, "data/summary.json": 1, "data/third-party.json": 15, "data/projects.json": 10 };
 
 // ---------------------------------------------------------------- colour
