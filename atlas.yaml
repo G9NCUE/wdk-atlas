@@ -1380,9 +1380,9 @@ roadmap:
   - id: zero-evm
     northStar: ecosystem
     label: ZERO integration in the EVM wallet
-    summary: Support ZERO, a new chain whose mainnet is now live, in the EVM wallet. Its EVM zone works with the existing wallet as is, no code changes. Tested on mainnet except a real transfer, which waits on test tokens. The compatibility note is in review (wdk-wallet-evm#164).
+    summary: ZERO, LayerZero's new chain, works with the EVM wallet as is, no code changes. Real transfers of its own token and of USDT tested on its mainnet, and the chain listed among the supported networks in the docs on 3 December 2026 (wdk-docs#350).
     quarter: 2026Q4
-    status: wip
+    status: done
     modules: [wdk-wallet-evm]
   - id: new-chains
     northStar: ecosystem
